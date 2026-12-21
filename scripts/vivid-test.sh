@@ -48,7 +48,9 @@ run_mode() {
 			echo "   skip  $fmt (not offered)"
 			continue
 		fi
-		if "$CAMCHECK" -d "$dev" -f "$fmt" -s 640x480 -n "$FRAMES" -q > "$TMP/out" 2>&1; then
+		# Must pass, and a healthy virtual stream must show no short frames.
+		if "$CAMCHECK" -d "$dev" -f "$fmt" -s 640x480 -n "$FRAMES" -q > "$TMP/out" 2>&1 &&
+		   grep -q "error-flagged, 0 short" "$TMP/out"; then
 			ok "$fmt"
 		else
 			bad "$fmt"

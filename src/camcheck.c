@@ -611,7 +611,13 @@ stream_off:
 	for (i = o.skip; i < got; i++) {
 		if (frames[i].flags & V4L2_BUF_FLAG_ERROR)
 			errors++;
-		if (c.sizeimage && frames[i].bytesused < c.sizeimage)
+		/*
+		 * Multi-planar: compare the plane's raw bytesused (payload +
+		 * data_offset) with sizeimage. Some drivers (vivid among them)
+		 * count data_offset in sizeimage, so the payload alone would
+		 * look short on every frame.
+		 */
+		if (c.sizeimage && frames[i].offset + frames[i].bytesused < c.sizeimage)
 			short_frames++;
 		if (i > o.skip) {
 			dt[ndt++] = frames[i].ts_us - frames[i - 1].ts_us;
