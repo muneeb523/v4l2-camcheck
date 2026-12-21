@@ -1,0 +1,7 @@
+camcheck
+tests/test_rawstats
+*.o
+*.raw
+*.ppm
+*.pgm
+*.json

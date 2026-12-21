@@ -1,0 +1,51 @@
+name: ci
+
+on: [push, pull_request]
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        cc: [gcc, clang]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install clang
+        if: matrix.cc == 'clang'
+        run: sudo apt-get update && sudo apt-get install -y clang
+      - name: Build
+        run: make CC=${{ matrix.cc }} CFLAGS="-O2 -Werror"
+      - name: Unit tests with sanitizers
+        run: make test CC=${{ matrix.cc }} CFLAGS="-O1 -g -Werror -fsanitize=address,undefined -fno-sanitize-recover=all"
+      - name: raw2pnm smoke test
+        run: |
+          python3 -m pip install --quiet numpy
+          python3 -c "open('f.raw','wb').write(bytes(range(256))*64)"
+          python3 tools/raw2pnm.py f.raw -f GREY -s 128x128 -o f.pgm
+
+  cross-arm:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        cc: [aarch64-linux-gnu-gcc, arm-linux-gnueabihf-gcc]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install cross compiler
+        run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu gcc-arm-linux-gnueabihf
+      - name: Build
+        run: make CC=${{ matrix.cc }} CFLAGS="-O2 -Werror"
+
+  vivid:
+    # Best effort: hosted runner kernels may not ship the vivid module.
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install vivid and v4l-utils
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y "linux-modules-extra-$(uname -r)" v4l-utils
+      - name: Build
+        run: make
+      - name: Test against the virtual camera
+        run: sudo CAMCHECK=./camcheck sh scripts/vivid-test.sh
