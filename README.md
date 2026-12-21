@@ -26,15 +26,38 @@ Unicam/CFE node or an NXP i.MX8M Plus ISI node), with no library beyond libc.
 
 | Item | State |
 |---|---|
-| Unit tests (unpacking, Bayer mapping, statistics, bounds) | 37 checks pass; also pass under UBSan |
-| Build | warning-free with `-Werror` for x86_64 (glibc, musl), arm64 and armhf |
+| Unit tests (unpacking, Bayer mapping, statistics, bounds) | 37 checks pass in CI with gcc and clang under ASan and UBSan |
+| Build | warning-free with `-Werror`: gcc and clang on x86_64, gcc cross to arm64 and armhf (CI); also built for musl with clang |
 | Format codes | checked against the kernel's `videodev2.h` at compile time |
-| `tools/raw2pnm.py` | tested on synthetic RAW10P and Y10 frames |
-| End-to-end on the `vivid` virtual camera | script ready (`scripts/vivid-test.sh`), not yet run |
+| `tools/raw2pnm.py` | tested on synthetic RAW10P and Y10 frames; smoke test in CI |
+| End-to-end on the `vivid` virtual camera | runs in CI on every push (GitHub runner, kernel 7.0): YUYV, GREY, RGGB, RG10, RG12 and BA81 in single- and multi-planar mode, JSON output, and a forced-drop run that must fail. 16 of 16 pass |
 | On a real sensor | not yet run |
 | Yocto recipe | written for scarthgap, not yet built |
 
-<!-- After the first vivid run, paste its real output here as an example. -->
+Example: 10-bit Bayer from `vivid` in multi-planar mode (CI run; per-frame
+lines shortened). vivid draws 75 % colour bars, so every channel tops out at
+767 of 1023 and nothing clips.
+
+```text
+$ camcheck -d /dev/video0 -f RG10 -s 640x480 -n 30
+frame   0  seq      0  dt     0.000 ms    614400 bytes  (skipped)
+frame   1  seq      1  dt   200.265 ms    614400 bytes  (skipped)
+frame   2  seq      2  dt   200.018 ms    614400 bytes
+...
+frame  31  seq     31  dt   200.069 ms    614400 bytes
+
+device   /dev/video0  (vivid, "vivid", platform:vivid-000)
+format   RG10 SRGGB10  640x480  stride 1280  sizeimage 614400
+frames   30 checked (2 skipped), 0 dropped, 0 error-flagged, 0 short
+timing   median 200.002 ms (5.00 fps)  min 199.933  max 200.072 ms
+stats    last frame, 10-bit (full scale 1023)
+  chan       mean    min    p01    p99    max  clipped
+  R        341.46      0      0    767    767    0.00%
+  Gr       324.18      0      0    767    767    0.00%
+  Gb       326.81      0      0    767    767    0.00%
+  B        356.63      0      0    767    767    0.00%
+result   PASS
+```
 
 ## Build
 
