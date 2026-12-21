@@ -9,7 +9,7 @@ jobs:
       matrix:
         cc: [gcc, clang]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install clang
         if: matrix.cc == 'clang'
         run: sudo apt-get update && sudo apt-get install -y clang
@@ -29,23 +29,62 @@ jobs:
       matrix:
         cc: [aarch64-linux-gnu-gcc, arm-linux-gnueabihf-gcc]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install cross compiler
         run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu gcc-arm-linux-gnueabihf
       - name: Build
         run: make CC=${{ matrix.cc }} CFLAGS="-O2 -Werror"
 
   vivid:
-    # Best effort: hosted runner kernels may not ship the vivid module.
+    # End-to-end test on the kernel's virtual camera. vivid ships in
+    # linux-modules-extra; if the runner kernel has no such package, the test
+    # is skipped with a notice instead of failing.
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
-      - name: Install vivid and v4l-utils
+      - uses: actions/checkout@v5
+      - name: Load the vivid module
+        id: vivid
         run: |
-          sudo apt-get update
-          sudo apt-get install -y "linux-modules-extra-$(uname -r)" v4l-utils
+          k=$(uname -r)
+          sudo apt-get update -q || true
+          sudo apt-get install -y -q v4l-utils || true
+          if ! modinfo vivid > /dev/null 2>&1 &&
+             apt-cache show "linux-modules-extra-$k" > /dev/null 2>&1; then
+            sudo apt-get install -y -q "linux-modules-extra-$k" || true
+          fi
+          if modinfo vivid > /dev/null 2>&1; then
+            echo "::notice::vivid module found for kernel $k"
+            echo "ok=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No vivid module for runner kernel $k, virtual camera test skipped"
+            echo "ok=0" >> "$GITHUB_OUTPUT"
+          fi
       - name: Build
+        if: steps.vivid.outputs.ok == '1'
         run: make
       - name: Test against the virtual camera
-        run: sudo CAMCHECK=./camcheck sh scripts/vivid-test.sh
+        if: steps.vivid.outputs.ok == '1'
+        shell: bash
+        run: |
+          set -o pipefail
+          sudo CAMCHECK=./camcheck sh scripts/vivid-test.sh 2>&1 | tee vivid.log
+      - name: Sample report
+        if: steps.vivid.outputs.ok == '1'
+        shell: bash
+        run: |
+          sudo modprobe vivid n_devs=1 node_types=0x1 multiplanar=2
+          sleep 1
+          node=$(grep -l '^vivid' /sys/class/video4linux/video*/name | head -n 1)
+          dev=/dev/$(basename "$(dirname "$node")")
+          sudo ./camcheck -d "$dev" -f RG10 -s 640x480 -n 30 > sample.txt 2>&1 || true
+          sudo modprobe -r vivid || true
+      - name: Publish results
+        if: always() && steps.vivid.outputs.ok == '1'
+        shell: bash
+        run: |
+          for f in vivid.log sample.txt; do
+            [ -f "$f" ] || continue
+            { echo "### $f"; echo '```'; cat "$f"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            msg=$(tr -d '\r' < "$f" | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+            echo "::notice title=$f::$msg"
+          done
